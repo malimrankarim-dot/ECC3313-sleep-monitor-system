@@ -8,22 +8,22 @@ A low-cost wellness monitor made of a wristband and a bedside hub. It measures h
 
 ## Hardware
 - Wristband: ESP32, MAX30102 (heart rate, SpO2), MPU6050 (movement), 3.7 V Li-Po battery
-- Bedside hub: Arduino UNO R4 WiFi, BME280, BH1750, sound sensor, OLED display, push button
+- Bedside hub: Arduino UNO R4 WiFi, AHT21, BH1750, sound sensor, OLED display, push button
 
 ## How it works
 The wristband and the hub each upload their readings to Firebase over Wi-Fi. The cloud estimates the sleep stage and the Sleep Quality Score, and the web dashboard shows the results.
 
 ## Folders
-- /wristband : ESP32 code [add file names]
-- /hub : Arduino UNO R4 WiFi code [add file names]
-- /dashboard : web dashboard code [add file names]
+- /wristband : ESP32 code 
+- /hub : Arduino UNO R4 WiFi code 
+- /dashboard : web dashboard code 
 
 ## Wiring
 <img width="1920" height="2560" alt="image" src="https://github.com/user-attachments/assets/eefe3598-9141-4305-addf-e9c654931baf" />
 
 
 ## Libraries needed
-[Add the libraries you installed, for example for the MAX30102, MPU6050, BME280, BH1750, OLED and Firebase.]
+
 
 ## How to run
 1. Install the Arduino IDE and the libraries above.
@@ -32,9 +32,9 @@ The wristband and the hub each upload their readings to Firebase over Wi-Fi. The
 4. Press the start button on the hub to begin recording.
 
 ## Status
-Done: [add]
-In progress: [add]
-To do: [add]
+Done: 
+In progress:
+To do: 
 
 ## Team
 Aqeef Mustaneer, Muhammad Irfan, Muhammad Al Imran, Muhammad Mu'iz Ikhwan
