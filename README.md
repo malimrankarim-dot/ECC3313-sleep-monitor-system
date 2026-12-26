@@ -1,5 +1,5 @@
 # ECC3313-sleep-monitor-system
-IoT monitoring system (ESP32 wristband and Arduino UNO R4 WiFi beside hub) for ECC3313 Embedded Systen Design, UPM 
+IoT monitoring system (ESP32 wristband and Arduino UNO R4 WiFi beside hub) for ECC3313 Embedded System Design, UPM 
 # IoT Sleep Monitoring System
 
 Course project for ECC3313 Embedded Systems Design, Universiti Putra Malaysia (Semester 1, 2026/2027).
