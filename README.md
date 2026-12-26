@@ -19,7 +19,8 @@ The wristband and the hub each upload their readings to Firebase over Wi-Fi. The
 - /dashboard : web dashboard code [add file names]
 
 ## Wiring
-[Add which sensor connects to which pin, or link a schematic image.]
+<img width="1920" height="2560" alt="image" src="https://github.com/user-attachments/assets/eefe3598-9141-4305-addf-e9c654931baf" />
+
 
 ## Libraries needed
 [Add the libraries you installed, for example for the MAX30102, MPU6050, BME280, BH1750, OLED and Firebase.]
