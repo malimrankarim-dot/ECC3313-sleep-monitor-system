@@ -14,7 +14,7 @@ A low-cost wellness monitor made of a wristband and a bedside hub. It measures h
 The wristband and the hub each upload their readings to Firebase over Wi-Fi. The cloud estimates the sleep stage and the Sleep Quality Score, and the web dashboard shows the results.
 
 ## Folders
-- /wristband : ESP32 code 
+- /wristband : ESP32 code [EmbeddedSensorTest.ino]
 - /hub : Arduino UNO R4 WiFi code 
 - /dashboard : web dashboard code 
 
