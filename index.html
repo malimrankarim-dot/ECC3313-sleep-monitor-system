@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sleep Monitor Dashboard</title>
+<style>
+  :root { --bg:#ffffff; --fg:#14213d; --muted:#4b5563; --card:#eef4f6; --line:#c7d2d9; --accent:#0b7d73; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#10151c; --fg:#f1f5f9; --muted:#b6c2cf; --card:#1b2430; --line:#33414f; --accent:#5ad1c4; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", Arial, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); }
+  h1 { margin:0 0 4px; font-size:1.3rem; }
+  header p { margin:0; color:var(--muted); font-size:.9rem; }
+  main { padding:16px 20px 40px; max-width:1100px; margin:0 auto; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px; }
+  .controls input[type=text] { flex:1 1 320px; padding:8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  .controls select, button { padding:8px 12px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); cursor:pointer; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:16px; }
+  .card { background:var(--card); border-left:5px solid var(--accent); padding:10px 12px; border-radius:6px; }
+  .card .label { font-size:.8rem; color:var(--muted); }
+  .card .value { font-size:1.5rem; font-weight:700; }
+  .card .unit { font-size:.8rem; color:var(--muted); font-weight:400; }
+  .panel { background:var(--card); border-radius:8px; padding:12px; margin-bottom:16px; }
+  .panel h2 { font-size:1rem; margin:0 0 8px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:16px; }
+  canvas { max-width:100%; }
+  table { border-collapse:collapse; width:100%; font-size:.8rem; }
+  th, td { padding:4px 6px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  .scroll { overflow-x:auto; }
+  .note { color:var(--muted); font-size:.85rem; }
+  #status { font-size:.85rem; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sleep Monitor Dashboard</h1>
+  <p>ECC3313 IoT sleep monitoring system. This page shows raw readings only. It is a wellness tool, not a medical device.</p>
+</header>
+<main>
+  <div class="controls">
+    <input id="dbUrl" type="text" placeholder="Firebase database address, e.g. https://my-project-default-rtdb.asia-southeast1.firebasedatabase.app" aria-label="Firebase database address">
+    <select id="session" aria-label="Sleep session"></select>
+    <button id="reload">Refresh</button>
+    <label><input id="auto" type="checkbox" checked> Auto-refresh every 5 s</label>
+    <button id="csv">Download CSV</button>
+  </div>
+  <div id="status">Enter your Firebase address, then press Refresh.</div>
+
+  <div class="cards" id="cards" style="margin-top:12px"></div>
+
+  <div class="panel">
+    <h2>Session summary (HR = heart rate, SpO2 = blood oxygen)</h2>
+    <div id="summary" class="note">No data yet.</div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel"><h2>Heart rate (bpm) and SpO2 (%)</h2><canvas id="cPulse" height="200"></canvas></div>
+    <div class="panel"><h2>Wrist movement (milli-g)</h2><canvas id="cMove" height="200"></canvas></div>
+    <div class="panel"><h2>Room temperature (&deg;C) and humidity (%RH)</h2><canvas id="cClimate" height="200"></canvas></div>
+    <div class="panel"><h2>Room light (lux) and noise (relative level)</h2><canvas id="cLight" height="200"></canvas></div>
+  </div>
+
+  <div class="panel">
+    <h2>Latest raw records</h2>
+    <div class="scroll"><table id="table"></table></div>
+  </div>
+
+  <p class="note">Next step: sleep stages (awake, light, deep) and the Sleep Quality Score will be added once the threshold rules are tuned with overnight test data.</p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script>
+// Put your Firebase address here so you do not need to type it each time (no slash at the end).
+const DEFAULT_DB = "";
+
+const $ = id => document.getElementById(id);
+let rows = [];
+let timer = null;
+const charts = {};
+
+$("dbUrl").value = localStorage.getItem("dbUrl") || DEFAULT_DB;
+
+function dbBase() { return $("dbUrl").value.trim().replace(/\/+$/, ""); }
+function setStatus(t) { $("status").textContent = t; }
+
+async function loadSessions() {
+  const res = await fetch(dbBase() + "/sleep.json?shallow=true");
+  if (!res.ok) throw new Error("Could not read the database (HTTP " + res.status + "). Check the address and the database rules.");
+  const data = await res.json();
+  const keys = data ? Object.keys(data).sort().reverse() : [];
+  const sel = $("session");
+  const current = sel.value;
+  sel.innerHTML = keys.map(k => `<option value="${k}">${k}</option>`).join("");
+  if (keys.includes(current)) sel.value = current;
+  return keys.length;
+}
+
+async function loadData() {
+  const sid = $("session").value;
+  if (!sid) { rows = []; return; }
+  const res = await fetch(`${dbBase()}/sleep/${encodeURIComponent(sid)}/readings.json`);
+  if (!res.ok) throw new Error("Could not read the readings (HTTP " + res.status + ").");
+  const data = await res.json();
+  rows = data ? Object.entries(data).map(([ts, v]) => Object.assign({ ts: Number(ts) }, v)).sort((a, b) => a.ts - b.ts) : [];
+}
+
+async function refresh() {
+  if (!dbBase()) { setStatus("Enter your Firebase address first."); return; }
+  localStorage.setItem("dbUrl", dbBase());
+  try {
+    setStatus("Loading...");
+    const n = await loadSessions();
+    if (!n) { setStatus("No sleep sessions found yet. Start a session on the hub."); rows = []; render(); return; }
+    await loadData();
+    setStatus(`Session ${$("session").value}: ${rows.length} records. Updated ${new Date().toLocaleTimeString()}.`);
+    render();
+  } catch (e) {
+    setStatus(e.message);
+  }
+}
+
+const hrOk = r => r.band === 1 && (r.flags & 1) === 1 && r.hr > 0;
+const spoOk = r => r.band === 1 && (r.flags & 2) === 2 && r.spo2 > 0;
+const label = r => r.ts > 1.7e9 ? new Date(r.ts * 1000).toLocaleTimeString([], { hour12: false }) : (r.ts + " s");
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const fmt = (v, d = 1) => v === null || v === undefined || Number.isNaN(v) ? "--" : Number(v).toFixed(d);
+
+function render() {
+  const last = rows[rows.length - 1];
+  const cards = [
+    ["Heart rate", last && hrOk(last) ? last.hr : null, "bpm", 0],
+    ["SpO2", last && spoOk(last) ? last.spo2 : null, "%", 0],
+    ["Movement", last && last.band === 1 ? last.move : null, "mg", 0],
+    ["Temperature", last ? last.temp : null, "&deg;C", 1],
+    ["Humidity", last ? last.hum : null, "%RH", 0],
+    ["Light", last ? last.lux : null, "lux", 0],
+    ["Noise", last ? last.noise : null, "level", 0],
+    ["Wristband", last ? (last.band === 1 ? "Connected" : "No signal") : null, "", 0],
+  ];
+  $("cards").innerHTML = cards.map(([l, v, u, d]) =>
+    `<div class="card"><div class="label">${l}</div><div class="value">${typeof v === "string" ? v : fmt(v, d)} <span class="unit">${u}</span></div></div>`).join("");
+
+  const hr = rows.filter(hrOk).map(r => r.hr), sp = rows.filter(spoOk).map(r => r.spo2);
+  const dur = rows.length > 1 ? rows[rows.length - 1].ts - rows[0].ts : 0;
+  $("summary").innerHTML = rows.length ? [
+    `Records: <b>${rows.length}</b> over <b>${Math.floor(dur / 3600)} h ${Math.floor(dur % 3600 / 60)} min</b>`,
+    `Average HR: <b>${fmt(avg(hr), 0)}</b> bpm (${hr.length} valid readings)`,
+    `Lowest SpO2: <b>${sp.length ? Math.min(...sp) : "--"}</b> % (${sp.length} valid readings)`,
+    `Average temperature: <b>${fmt(avg(rows.map(r => r.temp)))}</b> &deg;C, humidity <b>${fmt(avg(rows.map(r => r.hum)), 0)}</b> %RH`,
+    `Average light: <b>${fmt(avg(rows.map(r => r.lux)), 0)}</b> lux, noise level <b>${fmt(avg(rows.map(r => r.noise)), 0)}</b>`,
+    `Wristband connected in <b>${fmt(100 * rows.filter(r => r.band === 1).length / rows.length, 0)}</b>% of records`,
+  ].join("<br>") : "No data yet.";
+
+  const labels = rows.map(label);
+  draw("cPulse", labels, [
+    { label: "Heart rate (bpm)", data: rows.map(r => hrOk(r) ? r.hr : null), color: "#d62839", dash: [], pts: "circle", axis: "y" },
+    { label: "SpO2 (%)", data: rows.map(r => spoOk(r) ? r.spo2 : null), color: "#1d4ed8", dash: [6, 4], pts: "rect", axis: "y1" },
+  ]);
+  draw("cMove", labels, [
+    { label: "Movement (mg)", data: rows.map(r => r.band === 1 ? r.move : null), color: "#7c3aed", dash: [], pts: "triangle", axis: "y" },
+  ]);
+  draw("cClimate", labels, [
+    { label: "Temperature (C)", data: rows.map(r => r.temp), color: "#ea580c", dash: [], pts: "circle", axis: "y" },
+    { label: "Humidity (%RH)", data: rows.map(r => r.hum), color: "#0369a1", dash: [6, 4], pts: "rect", axis: "y1" },
+  ]);
+  draw("cLight", labels, [
+    { label: "Light (lux)", data: rows.map(r => r.lux), color: "#a16207", dash: [], pts: "circle", axis: "y" },
+    { label: "Noise (level)", data: rows.map(r => r.noise), color: "#15803d", dash: [2, 3], pts: "triangle", axis: "y1" },
+  ]);
+
+  const cols = ["ts", "band", "hr", "spo2", "move", "ax", "ay", "az", "ir", "temp", "hum", "lux", "noise"];
+  const recent = rows.slice(-15).reverse();
+  $("table").innerHTML = "<tr><th>Time</th>" + cols.slice(1).map(c => `<th>${c}</th>`).join("") + "</tr>" +
+    recent.map(r => `<tr><td>${label(r)}</td>` + cols.slice(1).map(c => `<td>${r[c] ?? ""}</td>`).join("") + "</tr>").join("");
+}
+
+function draw(id, labels, sets) {
+  const css = getComputedStyle(document.documentElement);
+  const fg = css.getPropertyValue("--fg").trim(), grid = css.getPropertyValue("--line").trim();
+  const datasets = sets.map(s => ({
+    label: s.label, data: s.data, borderColor: s.color, backgroundColor: s.color, borderDash: s.dash,
+    pointStyle: s.pts, pointRadius: 3, borderWidth: 2, spanGaps: false, yAxisID: s.axis, tension: 0,
+  }));
+  const twoAxes = sets.some(s => s.axis === "y1");
+  const options = {
+    animation: false, responsive: true,
+    plugins: { legend: { labels: { color: fg, usePointStyle: true } } },
+    scales: {
+      x: { ticks: { color: fg, maxTicksLimit: 8 }, grid: { color: grid } },
+      y: { position: "left", ticks: { color: fg }, grid: { color: grid } },
+    },
+  };
+  if (twoAxes) options.scales.y1 = { position: "right", ticks: { color: fg }, grid: { drawOnChartArea: false } };
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), { type: "line", data: { labels, datasets }, options });
+}
+
+function downloadCsv() {
+  const cols = ["ts", "band", "seq", "flags", "hr", "spo2", "ax", "ay", "az", "move", "ir", "temp", "hum", "lux", "noise"];
+  const lines = [cols.join(",")].concat(rows.map(r => cols.map(c => r[c] ?? "").join(",")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  a.download = ($("session").value || "session") + ".csv";
+  a.click();
+}
+
+function setAuto() {
+  clearInterval(timer);
+  if ($("auto").checked) timer = setInterval(refresh, 5000);
+}
+
+$("reload").onclick = refresh;
+$("csv").onclick = downloadCsv;
+$("auto").onchange = setAuto;
+$("session").onchange = async () => { await loadData(); render(); };
+setAuto();
+if (dbBase()) refresh(); else render();
+</script>
+</body>
+</html>
